@@ -1,0 +1,199 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// User Management
+// ==========================================
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  password  String
+  avatar    String?
+  bio       String?  @db.Text
+  role           String   @default("user") // user, hr, admin
+  organizationId String?  @map("organization_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  interviews     Interview[]
+  applications   Application[]
+  authoredNotes  ApplicationNote[]
+
+  @@map("users")
+}
+
+// ==========================================
+// Organization & Job Management
+// ==========================================
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  users     User[]
+  jobs      JobListing[]
+
+  @@map("organizations")
+}
+
+model JobListing {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  title          String
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rounds         JobRound[]
+  applications   Application[]
+
+  @@index([organizationId])
+  @@map("job_listings")
+}
+
+model JobRound {
+  id             String     @id @default(uuid())
+  jobListingId   String     @map("job_listing_id")
+  stepNumber     Int        @map("step_number")
+  name           String
+  role           String
+  difficulty     String
+  type           String
+  format         String?
+  questionCount  Int        @default(5) @map("question_count")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  
+  jobListing     JobListing @relation(fields: [jobListingId], references: [id], onDelete: Cascade)
+  interviews     Interview[]
+
+  @@index([jobListingId])
+  @@map("job_rounds")
+}
+
+model Application {
+  id               String     @id @default(uuid())
+  userId           String     @map("user_id")
+  jobListingId     String     @map("job_listing_id")
+  currentStep      Int        @default(1) @map("current_step")
+  atsStage         ATSStage   @default(APPLIED) @map("ats_stage")
+  resumeUrl        String?    @map("resume_url")
+  githubUsername   String?    @map("github_username")
+  resumeMatchScore Float?     @map("resume_match_score")
+  aiDossier        String?    @db.Text @map("ai_dossier")
+  humanInterviewDate DateTime? @map("human_interview_date")
+  humanInterviewLink String?   @map("human_interview_link")
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
+
+  user             User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobListing       JobListing @relation(fields: [jobListingId], references: [id], onDelete: Cascade)
+  interviews       Interview[]
+  notes            ApplicationNote[]
+
+  @@index([userId])
+  @@index([jobListingId])
+  @@map("applications")
+}
+
+model ApplicationNote {
+  id             String      @id @default(uuid())
+  applicationId  String      @map("application_id")
+  authorId       String      @map("author_id")
+  content        String      @db.Text
+  createdAt      DateTime    @default(now()) @map("created_at")
+
+  application    Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  author         User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId])
+  @@index([authorId])
+  @@map("application_notes")
+}
+
+// ==========================================
+// Interview Management
+// ==========================================
+model Interview {
+  id             String          @id @default(uuid())
+  userId         String          @map("user_id")
+  applicationId  String?         @map("application_id")
+  jobRoundId     String?         @map("job_round_id")
+  role           String          // Frontend, Backend, Full-Stack, DevOps, etc.
+  difficulty     String          // easy, medium, hard
+  type           String          // technical, hr, behavioral, system_design
+  format         String?         // mixed, mcq, coding, descriptive
+  status         InterviewStatus @default(IN_PROGRESS)
+  totalScore     Float?          @map("total_score")
+  maxScore       Float?          @map("max_score")
+  duration       Int?            // total duration in seconds
+  feedback       String?         @db.Text // AI-generated overall feedback
+  strengths      String?         @db.Text // JSON array of strengths
+  weaknesses     String?         @db.Text // JSON array of weaknesses
+  trustScore     Float?          @default(100) @map("trust_score")
+  proctoring     String?         @db.Text @map("proctoring_logs") // JSON array of proctoring events
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application    Application?  @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  jobRound       JobRound?     @relation(fields: [jobRoundId], references: [id], onDelete: SetNull)
+  questions      Question[]
+
+  @@index([userId])
+  @@index([applicationId])
+  @@index([jobRoundId])
+  @@map("interviews")
+}
+
+model Question {
+  id             String   @id @default(uuid())
+  interviewId    String   @map("interview_id")
+  questionNumber Int      @map("question_number")
+  questionText   String   @db.Text @map("question_text")
+  userAnswer     String?  @db.Text @map("user_answer")
+  aiFeedback     String?  @db.Text @map("ai_feedback")
+  idealAnswer    String?  @db.Text @map("ideal_answer")
+  score          Float?
+  maxScore       Float    @default(10) @map("max_score")
+  accuracy       Float?   // 0-10
+  completeness   Float?   // 0-10
+  communication  Float?   // 0-10
+  timeSpent      Int?     @map("time_spent") // seconds spent on this question
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+
+  @@index([interviewId])
+  @@map("questions")
+}
+
+enum InterviewStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
+enum ATSStage {
+  APPLIED
+  ASSESSMENT
+  REVIEW
+  INTERVIEWING
+  OFFERED
+  VERIFICATION
+  HIRED
+  REJECTED
+}
